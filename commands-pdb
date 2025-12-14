@@ -1,0 +1,146 @@
+## cluster all PDB complexes using a TM-score threshold of 0.5 and coverage of 0.7
+~/local/gtcomplex/bin/gtcomplex -v --cls=mmCIF -o cls_mmCIF_alg0_cov07 --pre-similarity=0 --speed=9 --dev-min-length=3 --pre-score=0.4 --cpu-threads-reading=20 --dev-N=8 --cls-algorithm=0 --cls-coverage=0.7 --cls-threshold=0.5 -c cls_mmCIF_alg0_cov07_cache
+## run a small structure against PDB to get a list of #chains for all complexes
+bash -c '~/local/gtcomplex/bin/gtcomplex -v --qrs=/data-SSD/databases/wwpdb/mmCIF/at/6ats.cif.gz --rfs=/data-SSD/databases/wwpdb/mmCIF -o out_6ats_mmCIF_inspectall --pre-similarity=0 --speed=9 --pre-score=0 --cpu-threads-reading=10 -s 0 --nhits=240000 --dev-N=,2 >out_6ats_mmCIF_inspectall.log 2>&1 &'
+## same with a small RNA
+bash -c '~/local/gtcomplex/bin/gtcomplex -v --qrs=/data-SSD/databases/wwpdb/mmCIF/gv/2gv4.cif.gz --rfs=/data-SSD/databases/wwpdb/mmCIF -o out_2gv4_mmCIF_inspectall --pre-similarity=0 --speed=9 --pre-score=0 --cpu-threads-reading=10 -s 0 --nhits=240000 --dev-N=,2 >out_2gv4_mmCIF_inspectall.log 2>&1 &'
+## make a list of the representatives of clustered PDB
+perl -e 'while(<>){do{$f=1;next} if /^==/;next unless $f;chomp;next if /^$/;@a=split(/\s+/);$a[0]=substr($a[0],0,4);push(@C,$a[0]); $S{$a[0]}=$#a+1}  open(F,"out_6ats_mmCIF_inspectall/6ats.cif__0.out") or die("ERR: Failed to open 6ats."); while(<F>){$P{$1} = sprintf(" %6s %6s Protein",$2,$3) if /^\s*\d+.+(.{4})\.cif\.gz\s+\(M:\d+\)\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+\d+\s+\d+\s+\d+%\s+\d+\s+(\d+)\s+(\d+)/;} close(F);  open(F,"out_2gv4_mmCIF_inspectall/2gv4.cif__0.out") or die("ERR: Failed to open 2gv4."); while(<F>){$N{$1} = sprintf(" %6s %6s NA",$2,$3) if /^\s*\d+.+(.{4})\.cif\.gz\s+\(M:\d+\)\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+\d+\s+\d+\s+\d+%\s+\d+\s+(\d+)\s+(\d+)/;} close(F);  foreach $c(@C){next unless(exists $P{$c} || exists $N{$c}); printf("%-10s %8s %s%s\n",$c,"($S{$c})",((exists $P{$c})? $P{$c}: ""),(exists $N{$c})? $N{$c}: "")}' cls_mmCIF_alg0_cov07/gtcomplexclusters.lst  >cls_mmCIF_alg0_cov07/gtcomplexclusters_rep_info.lst
+## randomly select queries, one per group with the same #chains; skip single-chain structures and structures shorter than 100
+sort -rnk3 -k 4 cls_mmCIF_alg0_cov07/gtcomplexclusters_rep_info.lst |perl -e 'while(<>){chomp;@a=split(/\s+/);next if($a[-1] cmp "Protein");next if($a[2]<2);push(@{$H{$a[2]}},[$a[3],$_])} foreach $c(sort {$b <=> $a} keys %H){$cnt=$#{$H{$c}}+1; $s=int(rand($cnt)); for(;0<$s && $H{$c}[$s]->[0]<100;$s--){} print($H{$c}[$s]->[1],"\n")}'  >queries2100_protein.lst 
+## get protein references using perl's intrinsic hash structures; skip single-chain structures and structures shorter than 100
+sort -rnk3 -k 4 cls_mmCIF_alg0_cov07/gtcomplexclusters_rep_info.lst |perl -e 'while(<>){chomp;@a=split(/\s+/);next if($a[-1] cmp "Protein");next if($a[2]<2);next if($a[3]<100);$H{$a[0]}=$_} print($H{$_},"\n") foreach(keys %H)'  >refn2100_protein.lst
+
+## get query and reference structures
+mkdir queries2100_protein; awk '{xx=substr($1,2,2);print("ln -s /data-SSD/databases/wwpdb/mmCIF/" xx "/" $1 ".cif.gz queries2100_protein/" $1 ".cif.gz")}' queries2100_protein.lst |xargs -i -P 10 sh -c 'eval "{}"'
+mkdir refn2100_protein; awk '{xx=substr($1,2,2);print("ln -s /data-SSD/databases/wwpdb/mmCIF/" xx "/" $1 ".cif.gz refn2100_protein/" $1 ".cif.gz")}' refn2100_protein.lst |xargs -i -P 10 sh -c 'eval "{}"'
+
+## extract 1st models
+mkdir queries2100_protein_mod1 refn2100_protein_mod1
+ls -1 queries2100_protein/|xargs -P 64 -i bash -c 'n=$(basename {} .gz); python3 getmodel1.py -i queries2100_protein/{} -o queries2100_protein_mod1/$n'
+ls -1 refn2100_protein/|xargs -P 64 -i bash -c 'n=$(basename {} .gz); python3 getmodel1.py -i refn2100_protein/{} -o refn2100_protein_mod1/$n'
+
+
+
+## run US-align
+## make list of filenames
+#ls -1 refn2100_protein >refn2100_protein.ext.lst #usalign's -dir2 w/ -outfmt 2 doesn't work for complexes
+export usalign=$HOME/software-packages/US-align/USalign/USalign
+[ ! -d usalign-refn2100 ] && mkdir usalign-refn2100 && mkdir usalign-fast-refn2100
+bash -c '(time (ls -1 queries2100_protein_mod1 | xargs -i -P 64 bash -c "echo {} \$(time for ff in \$(ls -1 refn2100_protein_mod1); do \${usalign} queries2100_protein_mod1/{} refn2100_protein_mod1/\$ff  -mm 1 -ter 1; done  >>usalign-refn2100/usalign_{}.out)" ) ) >usalign_refn2100.log 2>&1 &'
+## evaluate results
+./format_results_usalign.pl -i usalign-refn2100 -o usalign-refn2100.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i usalign-refn2100.fmt -from $((i*375)) -to $((i*375 + 375)) -fs -gdt &"; done ) >usalign-refn2100.processed_gdt.out 2>usalign-refn2100.processed_gdt.err
+## -fast:
+bash -c '(time (ls -1 queries2100_protein_mod1 | xargs -i -P 64 bash -c "echo {} \$(time for ff in \$(ls -1 refn2100_protein_mod1); do \${usalign} queries2100_protein_mod1/{} refn2100_protein_mod1/\$ff  -mm 1 -ter 1 -fast; done  >>usalign-fast-refn2100/usalign_{}.out)" ) ) >usalign-fast_refn2100.log 2>&1 &'
+./format_results_usalign.pl -i usalign-fast-refn2100 -o usalign-fast-refn2100.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i usalign-fast-refn2100.fmt -from $((i*375)) -to $((i*375 + 375)) -fs -gdt &"; done ) >usalign-fast-refn2100.processed_gdt.out 2>usalign-fast-refn2100.processed_gdt.err
+
+## US-align against PDB
+./format_results_usalign_pdb.pl -i usalign-mmCIF -o usalign-mmCIF.processed.out -n 40000
+
+
+
+## run foldseek-multimer
+bash -c '(time foldseek easy-multimersearch queries2100_protein_mod1/ refn2100_protein_mod1/ foldseek_refn2100_protein.res foldseek_tmp  --threads 64  --max-seqs 4000 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_refn2100_protein.log 2>&1 &'
+## w/ TM-align-fastalignments
+bash -c '(time foldseek easy-multimersearch queries2100_protein_mod1/ refn2100_protein_mod1/ foldseek_refn2100_protein_type1.res foldseek_tmp  --alignment-type 1 --threads 64  --max-seqs 4000 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_refn2100_protein_type1.log 2>&1 &'
+## evaluate results
+./format_results_foldseekmultimer.pl -i foldseek_refn2100_protein.res -o foldseek_refn2100_protein.fmt -qd queries2100_protein_mod1 -rd refn2100_protein_mod1 -n 12000
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_protein.fmt -from $((i*375)) -to $((i*375 + 375)) -het -fs &"; done ) >foldseek_refn2100_protein.processed.out 2>foldseek_refn2100_protein.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_protein.fmt -from $((i*375)) -to $((i*375 + 375)) -het -fs -gdt &"; done ) >foldseek_refn2100_protein.processed_gdt.out 2>foldseek_refn2100_protein.processed_gdt.err
+#
+./format_results_foldseekmultimer.pl -i foldseek_refn2100_protein_type1.res -o foldseek_refn2100_protein_type1.fmt -qd queries2100_protein_mod1 -rd refn2100_protein_mod1 -n 12000
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_protein_type1.fmt -from $((i*375)) -to $((i*375 + 375)) -het -fs &"; done ) >foldseek_refn2100_protein_type1.processed.out 2>foldseek_refn2100_protein_type1.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_protein_type1.fmt -from $((i*375)) -to $((i*375 + 375)) -het -fs -gdt &"; done ) >foldseek_refn2100_protein_type1.processed_gdt.out 2>foldseek_refn2100_protein_type1.processed_gdt.err
+
+## foldseek-multimer against PDB
+bash -c '(time foldseek easy-multimersearch queries2100_protein_mod1/ ../mmCIF/ foldseek_mmCIF_protein.res foldseek_tmp  --threads 64  --max-seqs 8000 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_mmCIF_protein.log 2>&1 &'
+## w/ TM-align-fastalignments
+bash -c '(time foldseek easy-multimersearch queries2100_protein_mod1/ ../mmCIF/ foldseek_mmCIF_protein_type1.res foldseek_tmp  --alignment-type 1 --threads 64  --max-seqs 8000 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_mmCIF_protein_type1.log 2>&1 &'
+## evaluate results
+./format_results_foldseekmultimer.pl -i foldseek_mmCIF_protein.res -o foldseek_mmCIF_protein.fmt -qd queries2100_protein_mod1 -rd /data-SSD/databases/wwpdb/mmCIF -rsfx .cif.gz -c out_6ats_mmCIF_inspectall/6ats.cif__0.out -n 40000
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_mmCIF_protein.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -het -fs &"; done ) >foldseek_mmCIF_protein.processed.out 2>foldseek_mmCIF_protein.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_mmCIF_protein.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -het -fs -gdt &"; done ) >foldseek_mmCIF_protein.processed_gdt.out 2>foldseek_mmCIF_protein.processed_gdt.err
+#
+./format_results_foldseekmultimer.pl -i foldseek_mmCIF_protein_type1.res -o foldseek_mmCIF_protein_type1.fmt -qd queries2100_protein_mod1 -rd /data-SSD/databases/wwpdb/mmCIF -rsfx .cif.gz -c out_6ats_mmCIF_inspectall/6ats.cif__0.out -n 40000
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_mmCIF_protein_type1.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -het -fs &"; done ) >foldseek_mmCIF_protein_type1.processed.out 2>foldseek_mmCIF_protein_type1.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_mmCIF_protein_type1.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -het -fs -gdt &"; done ) >foldseek_mmCIF_protein_type1.processed_gdt.out 2>foldseek_mmCIF_protein_type1.processed_gdt.err
+
+
+
+## run GTcomplex
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=refn2100_protein_mod1 -o gtcomplex_prescore04_speed16.che -c cache.gtc --pre-score=0.38 --speed=16 --dev-N=2 -s 0.3 --nhits=4000 --nalns=4000) >gtcomplex_prescore04_speed16.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=refn2100_protein_mod1 -o gtcomplex_prescore04_speed12.che -c cache.gtc --pre-score=0.38 --speed=12 --dev-N=2 -s 0.3 --nhits=4000 --nalns=4000) >gtcomplex_prescore04_speed12.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=refn2100_protein_mod1 -o gtcomplex_prescore04_speed10.che -c cache.gtc --pre-score=0.38 --speed=10 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_prescore04_speed10.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=refn2100_protein_mod1 -o gtcomplex_prescore04_speed9.che -c cache.gtc --pre-score=0.38 --speed=9 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_prescore04_speed9.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=refn2100_protein_mod1 -o gtcomplex_prescore04_speed4.che -c cache.gtc --pre-score=0.38 --speed=4 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_prescore04_speed4.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=refn2100_protein_mod1 -o gtcomplex_prescore04_speed0.che -c cache.gtc --pre-score=0.38 --speed=0 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_prescore04_speed0.che.log 2>&1 &'
+## evaluate results
+./format_results_gtcomplex.pl -i gtcomplex_prescore04_speed16.che -o gtcomplex_prescore04_speed16.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed16.fmt -from $((i*375)) -to $((i*375 + 375)) &"; done ) >gtcomplex_prescore04_speed16.processed.out 2>gtcomplex_prescore04_speed16.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed16.fmt -from $((i*375)) -to $((i*375 + 375)) -gdt &"; done ) >gtcomplex_prescore04_speed16.processed_gdt.out 2>gtcomplex_prescore04_speed16.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_prescore04_speed12.che -o gtcomplex_prescore04_speed12.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed12.fmt -from $((i*375)) -to $((i*375 + 375)) &"; done ) >gtcomplex_prescore04_speed12.processed.out 2>gtcomplex_prescore04_speed12.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed12.fmt -from $((i*375)) -to $((i*375 + 375)) -gdt &"; done ) >gtcomplex_prescore04_speed12.processed_gdt.out 2>gtcomplex_prescore04_speed12.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_prescore04_speed10.che -o gtcomplex_prescore04_speed10.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed10.fmt -from $((i*375)) -to $((i*375 + 375)) &"; done ) >gtcomplex_prescore04_speed10.processed.out 2>gtcomplex_prescore04_speed10.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed10.fmt -from $((i*375)) -to $((i*375 + 375)) -gdt &"; done ) >gtcomplex_prescore04_speed10.processed_gdt.out 2>gtcomplex_prescore04_speed10.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_prescore04_speed9.che -o gtcomplex_prescore04_speed9.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed9.fmt -from $((i*375)) -to $((i*375 + 375)) &"; done ) >gtcomplex_prescore04_speed9.processed.out 2>gtcomplex_prescore04_speed9.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed9.fmt -from $((i*375)) -to $((i*375 + 375)) -gdt &"; done ) >gtcomplex_prescore04_speed9.processed_gdt.out 2>gtcomplex_prescore04_speed9.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_prescore04_speed4.che -o gtcomplex_prescore04_speed4.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed4.fmt -from $((i*375)) -to $((i*375 + 375)) &"; done ) >gtcomplex_prescore04_speed4.processed.out 2>gtcomplex_prescore04_speed4.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed4.fmt -from $((i*375)) -to $((i*375 + 375)) -gdt &"; done ) >gtcomplex_prescore04_speed4.processed_gdt.out 2>gtcomplex_prescore04_speed4.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_prescore04_speed0.che -o gtcomplex_prescore04_speed0.fmt -n 12000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed0.fmt -from $((i*375)) -to $((i*375 + 375)) &"; done ) >gtcomplex_prescore04_speed0.processed.out 2>gtcomplex_prescore04_speed0.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_prescore04_speed0.fmt -from $((i*375)) -to $((i*375 + 375)) -gdt &"; done ) >gtcomplex_prescore04_speed0.processed_gdt.out 2>gtcomplex_prescore04_speed0.processed_gdt.err
+
+## GTcomplex against PDB
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=../mmCIF -o gtcomplex_pre04_speed16_mmCIF.che -c cache.gtc --pre-score=0.38 --speed=16 --dev-N=2 -s 0.3 --nhits=10000 --nalns=10000) >gtcomplex_pre04_speed16_mmCIF.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=../mmCIF -o gtcomplex_pre04_speed12_mmCIF.che -c cache.gtc --pre-score=0.38 --speed=12 --dev-N=2 -s 0.3 --nhits=10000 --nalns=10000) >gtcomplex_pre04_speed12_mmCIF.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=../mmCIF -o gtcomplex_pre04_speed10_mmCIF.che -c cache.gtc --pre-score=0.38 --speed=10 --dev-N=2 -s 0.4 --nhits=20000 --nalns=20000) >gtcomplex_pre04_speed10_mmCIF.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=../mmCIF -o gtcomplex_pre04_speed9_mmCIF.che -c cache.gtc --pre-score=0.38 --speed=9 --dev-N=2 -s 0.4 --nhits=20000 --nalns=20000) >gtcomplex_pre04_speed9_mmCIF.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=../mmCIF -o gtcomplex_pre04_speed4_mmCIF.che -c cache.gtc --pre-score=0.38 --speed=4 --dev-N=2 -s 0.4 --nhits=20000 --nalns=20000) >gtcomplex_pre04_speed4_mmCIF.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_protein_mod1 --rfs=../mmCIF -o gtcomplex_pre04_speed0_mmCIF.che -c cache.gtc --pre-score=0.38 --speed=0 --dev-N=2 -s 0.4 --nhits=20000 --nalns=20000) >gtcomplex_pre04_speed0_mmCIF.che.log 2>&1 &'
+
+## evaluate results
+./format_results_gtcomplex.pl -i gtcomplex_pre04_speed16_mmCIF.che -o gtcomplex_pre04_speed16_mmCIF.fmt -n 40000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed16_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) &"; done ) >gtcomplex_pre04_speed16_mmCIF.processed.out 2>gtcomplex_pre04_speed16_mmCIF.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed16_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -gdt &"; done ) >gtcomplex_pre04_speed16_mmCIF.processed_gdt.out 2>gtcomplex_pre04_speed16_mmCIF.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre04_speed12_mmCIF.che -o gtcomplex_pre04_speed12_mmCIF.fmt -n 40000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed12_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) &"; done ) >gtcomplex_pre04_speed12_mmCIF.processed.out 2>gtcomplex_pre04_speed12_mmCIF.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed12_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -gdt &"; done ) >gtcomplex_pre04_speed12_mmCIF.processed_gdt.out 2>gtcomplex_pre04_speed12_mmCIF.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre04_speed10_mmCIF.che -o gtcomplex_pre04_speed10_mmCIF.fmt -n 40000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed10_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) &"; done ) >gtcomplex_pre04_speed10_mmCIF.processed.out 2>gtcomplex_pre04_speed10_mmCIF.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed10_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -gdt &"; done ) >gtcomplex_pre04_speed10_mmCIF.processed_gdt.out 2>gtcomplex_pre04_speed10_mmCIF.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre04_speed9_mmCIF.che -o gtcomplex_pre04_speed9_mmCIF.fmt -n 40000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed9_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) &"; done ) >gtcomplex_pre04_speed9_mmCIF.processed.out 2>gtcomplex_pre04_speed9_mmCIF.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed9_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -gdt &"; done ) >gtcomplex_pre04_speed9_mmCIF.processed_gdt.out 2>gtcomplex_pre04_speed9_mmCIF.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre04_speed4_mmCIF.che -o gtcomplex_pre04_speed4_mmCIF.fmt -n 40000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed4_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) &"; done ) >gtcomplex_pre04_speed4_mmCIF.processed.out 2>gtcomplex_pre04_speed4_mmCIF.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed4_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -gdt &"; done ) >gtcomplex_pre04_speed4_mmCIF.processed_gdt.out 2>gtcomplex_pre04_speed4_mmCIF.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre04_speed0_mmCIF.che -o gtcomplex_pre04_speed0_mmCIF.fmt -n 40000 -protein
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed0_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) &"; done ) >gtcomplex_pre04_speed0_mmCIF.processed.out 2>gtcomplex_pre04_speed0_mmCIF.processed.err
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed0_mmCIF.fmt -from $((i*1250)) -to $((i*1250 + 1250)) -gdt &"; done ) >gtcomplex_pre04_speed0_mmCIF.processed_gdt.out 2>gtcomplex_pre04_speed0_mmCIF.processed_gdt.err
+

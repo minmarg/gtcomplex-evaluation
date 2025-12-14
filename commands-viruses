@@ -1,0 +1,69 @@
+## run US-align
+export usalign=/home/mindaugas/software-packages/US-align/USalign/USalign
+[ ! -d usalign-viruses ] && mkdir usalign-viruses && mkdir usalign-fast-viruses
+bash -c '(time (ls -1 virus-complexes | xargs -i -P 64 bash -c "echo {} \$(time for ff in \$(ls -1 virus-complexes); do \${usalign} virus-complexes/{} virus-complexes/\$ff  -mm 1 -ter 1; done  >>usalign-viruses/usalign_{}.out)" ) ) >usalign_viruses.log 2>&1 &'
+## evaluate results
+./format_results_usalign.pl -i usalign-viruses -o usalign-viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i usalign-viruses.fmt -from $((i)) -to $((i + 1)) -fs -gdt &"; done ) >usalign-viruses.processed_gdt.out 2>usalign-viruses.processed_gdt.err
+## -fast:
+bash -c '(time (ls -1 virus-complexes | xargs -i -P 64 bash -c "echo {} \$(time for ff in \$(ls -1 virus-complexes); do \${usalign} virus-complexes/{} virus-complexes/\$ff  -mm 1 -ter 1 -fast; done  >>usalign-fast-viruses/usalign_{}.out)" ) ) >usalign-fast_viruses.log 2>&1 &'
+## evaluate
+./format_results_usalign.pl -i usalign-fast-viruses -o usalign-fast-viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i usalign-fast-viruses.fmt -from $((i)) -to $((i + 1)) -fs -gdt &"; done ) >usalign-fast-viruses.processed_gdt.out 2>usalign-fast-viruses.processed_gdt.err
+
+
+
+
+
+## run foldseek-multimer
+bash -c '(time foldseek easy-multimersearch virus-complexes/ virus-complexes/ foldseek_viruses.res foldseek_tmp  --threads 64  --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_viruses.log 2>&1 &'
+## evaluate
+./format_results_foldseekmultimer.pl -i foldseek_viruses.res -o foldseek_viruses.fmt -qd virus-complexes -rd virus-complexes -qsfx .cif.gz -rsfx .cif.gz -n 40
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_viruses.fmt -from $((i)) -to $((i + 1)) -het -fs &"; done ) >foldseek_viruses.processed.out 2>foldseek_viruses.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_viruses.fmt -from $((i)) -to $((i + 1)) -het -fs -gdt &"; done ) >foldseek_viruses.processed_gdt.out 2>foldseek_viruses.processed_gdt.err
+## w/ TM-align-fastalignments
+bash -c '(time foldseek easy-multimersearch virus-complexes/ virus-complexes/ foldseek_viruses_type1.res foldseek_tmp  --alignment-type 1 --threads 64  --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_viruses_type1.log 2>&1 &'
+## evaluate
+./format_results_foldseekmultimer.pl -i foldseek_viruses_type1.res -o foldseek_viruses_type1.fmt -qd virus-complexes -rd virus-complexes -qsfx .cif.gz -rsfx .cif.gz -n 40
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_viruses_type1.fmt -from $((i)) -to $((i + 1)) -het -fs &"; done ) >foldseek_viruses_type1.processed.out 2>foldseek_viruses_type1.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_viruses_type1.fmt -from $((i)) -to $((i + 1)) -het -fs -gdt &"; done ) >foldseek_viruses_type1.processed_gdt.out 2>foldseek_viruses_type1.processed_gdt.err
+
+
+
+## run GTcomplex (evaluated across --pre-score={0.2,0.3,0.38}; --pre-score=0.2 specification here)
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=virus-complexes --rfs=virus-complexes -o gtcomplex_pre02_speed16_viruses.che --dev-queries-max-chains=420 --dev-queries-total-length-per-chunk=42000 -c cache.gtc --pre-score=0.2 --speed=16 --dev-N=2 -s 0) >gtcomplex_pre02_speed16_viruses.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=virus-complexes --rfs=virus-complexes -o gtcomplex_pre02_speed12_viruses.che --dev-queries-max-chains=420 --dev-queries-total-length-per-chunk=42000 -c cache.gtc --pre-score=0.2 --speed=12 --dev-N=2 -s 0) >gtcomplex_pre02_speed12_viruses.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=virus-complexes --rfs=virus-complexes -o gtcomplex_pre02_speed10_viruses.che --dev-queries-max-chains=420 --dev-queries-total-length-per-chunk=42000 -c cache.gtc --pre-score=0.2 --speed=10 --dev-N=2 -s 0) >gtcomplex_pre02_speed10_viruses.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=virus-complexes --rfs=virus-complexes -o gtcomplex_pre02_speed9_viruses.che --dev-queries-max-chains=420 --dev-queries-total-length-per-chunk=42000 -c cache.gtc --pre-score=0.2 --speed=9 --dev-N=2 -s 0) >gtcomplex_pre02_speed9_viruses.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=virus-complexes --rfs=virus-complexes -o gtcomplex_pre02_speed4_viruses.che --dev-queries-max-chains=420 --dev-queries-total-length-per-chunk=42000 -c cache.gtc --pre-score=0.2 --speed=4 --dev-N=2 -s 0) >gtcomplex_pre02_speed4_viruses.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=virus-complexes --rfs=virus-complexes -o gtcomplex_pre02_speed0_viruses.che --dev-queries-max-chains=420 --dev-queries-total-length-per-chunk=42000 -c cache.gtc --pre-score=0.2 --speed=0 --dev-N=2 -s 0) >gtcomplex_pre02_speed0_viruses.che.log 2>&1 &'
+# evaluate results
+./format_results_gtcomplex.pl -i gtcomplex_pre02_speed16_viruses.che -o gtcomplex_pre02_speed16_viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed16_viruses.fmt -from $((i)) -to $((i + 1)) &"; done ) >gtcomplex_pre02_speed16_viruses.processed.out 2>gtcomplex_pre02_speed16_viruses.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed16_viruses.fmt -from $((i)) -to $((i + 1)) -gdt &"; done ) >gtcomplex_pre02_speed16_viruses.processed_gdt.out 2>gtcomplex_pre02_speed16_viruses.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre02_speed12_viruses.che -o gtcomplex_pre02_speed12_viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed12_viruses.fmt -from $((i)) -to $((i + 1)) &"; done ) >gtcomplex_pre02_speed12_viruses.processed.out 2>gtcomplex_pre02_speed12_viruses.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed12_viruses.fmt -from $((i)) -to $((i + 1)) -gdt &"; done ) >gtcomplex_pre02_speed12_viruses.processed_gdt.out 2>gtcomplex_pre02_speed12_viruses.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre02_speed10_viruses.che -o gtcomplex_pre02_speed10_viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed10_viruses.fmt -from $((i)) -to $((i + 1)) &"; done ) >gtcomplex_pre02_speed10_viruses.processed.out 2>gtcomplex_pre02_speed10_viruses.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed10_viruses.fmt -from $((i)) -to $((i + 1)) -gdt &"; done ) >gtcomplex_pre02_speed10_viruses.processed_gdt.out 2>gtcomplex_pre02_speed10_viruses.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre02_speed9_viruses.che -o gtcomplex_pre02_speed9_viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed9_viruses.fmt -from $((i)) -to $((i + 1)) &"; done ) >gtcomplex_pre02_speed9_viruses.processed.out 2>gtcomplex_pre02_speed9_viruses.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed9_viruses.fmt -from $((i)) -to $((i + 1)) -gdt &"; done ) >gtcomplex_pre02_speed9_viruses.processed_gdt.out 2>gtcomplex_pre02_speed9_viruses.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre02_speed4_viruses.che -o gtcomplex_pre02_speed4_viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed4_viruses.fmt -from $((i)) -to $((i + 1)) &"; done ) >gtcomplex_pre02_speed4_viruses.processed.out 2>gtcomplex_pre02_speed4_viruses.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed4_viruses.fmt -from $((i)) -to $((i + 1)) -gdt &"; done ) >gtcomplex_pre02_speed4_viruses.processed_gdt.out 2>gtcomplex_pre02_speed4_viruses.processed_gdt.err
+#
+./format_results_gtcomplex.pl -i gtcomplex_pre02_speed0_viruses.che -o gtcomplex_pre02_speed0_viruses.fmt -n 40 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed0_viruses.fmt -from $((i)) -to $((i + 1)) &"; done ) >gtcomplex_pre02_speed0_viruses.processed.out 2>gtcomplex_pre02_speed0_viruses.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed0_viruses.fmt -from $((i)) -to $((i + 1)) -gdt &"; done ) >gtcomplex_pre02_speed0_viruses.processed_gdt.out 2>gtcomplex_pre02_speed0_viruses.processed_gdt.err
+
