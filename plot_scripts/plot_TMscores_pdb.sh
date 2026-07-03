@@ -118,7 +118,7 @@ elif [[ "$SORT" == "querytm" || "$SORT" == "querytm_own" ]]; then
   GTC12_dat=("GTcomplex --speed=12" $(GetXYSum "../$GTC12" $NN $GFld $GFld 10 D) 3399.302)
   GTC16_dat=("GTcomplex --speed=16" $(GetXYSum "../$GTC16" $NN $GFld $GFld 10 D) 1088.033)
 
-  FFld=9; [ "$SORT" == "besttm_own" ] && FFld=3
+  FFld=9; [ "${SORT:(-3)}" == "own" ] && FFld=3
   USalign_dat=("US-align" $(GetXYSum "../$USalign" $NN 3 3 3 D) 1836471.082)
   ##USalign_fast_dat=("US-align -fast" $(GetXYSum "../$USalignFast" $NN 3 3 3 D) -1)
   FSMM_dat=("Foldseek-MM" $(GetXYSum "../$FSMM" $NN $FFld $FFld 9 D) 837.723)

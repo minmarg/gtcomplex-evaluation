@@ -1,0 +1,116 @@
+## run a small structure against PDB_asm to get a list of #chains for all complexes
+bash -c '~/local/gtcomplex/bin/gtcomplex -v --qrs=/nfs/nas2hv/gtalign_structures/mmCIF_asm/at/6ats-assembly1.cif.gz --rfs=/nfs/nas2hv/gtalign_structures/mmCIF_asm -o out_6ats_mmCIF_asm_inspectall --pre-similarity=0 --speed=9 --pre-score=0 --cpu-threads-reading=10 -s 0 --nhits=420000 --nalns=1 --dev-N=,2 >out_6ats_mmCIF_asm_inspectall.log 2>&1 &'
+## same with a small RNA
+bash -c '~/local/gtcomplex/bin/gtcomplex -v --qrs=/nfs/nas2hv/gtalign_structures/mmCIF_asm/gv/2gv4-assembly1.cif.gz --rfs=/nfs/nas2hv/gtalign_structures/mmCIF_asm -o out_2gv4_mmCIF_asm_inspectall --pre-similarity=0 --speed=9 --pre-score=0 --cpu-threads-reading=10 -s 0 --nhits=420000 --nalns=1 --dev-N=,2 >out_2gv4_mmCIF_asm_inspectall.log 2>&1 &'
+
+## check & compile query assembly ids from clustering the PDB
+perl -e 'open(F,"out_6ats_mmCIF_asm_inspectall/6ats-assembly1.cif__0.out") or die("ERR: Failed to open 6ats."); while(<F>){@{$P{$1}} = ($2,$3) if /^\s*\d+.+\/([^\s\/\-]+\-assembly\d+)\.cif\.gz\s+\(M:\d+\)\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+\d+\s+\d+\s+\d+%\s+\d+\s+(\d+)\s+(\d+)/;} close(F); open(F,"out_2gv4_mmCIF_asm_inspectall/2gv4-assembly1.cif__0.out") or die("ERR: Failed to open 2gv4."); while(<F>){@{$N{$1}} = ($2,$3) if /^\s*\d+.+\/([^\s\/\-]+)\-assembly\d+\.cif\.gz\s+\(M:\d+\)\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+\d+\s+\d+\s+\d+%\s+\d+\s+(\d+)\s+(\d+)/;} close(F); while(<>){chomp; @a=split(/\s+/); $k=$a[0]; next if exists $N{$k}; @ids=grep{/$k/}keys(%P); next if($#ids<0); foreach $l(@ids){do{printf("%-20s %7d %7d %s\n",$l,${$P{$l}}[0],${$P{$l}}[1],$_);last} if(${$P{$l}}[0]>1 && ${$P{$l}}[1]>=100 && ${$P{$l}}[1]<=4000);} }' queries2100_protein.lst >queries2100_asm_protein.lst
+
+## check & compile reference assembly ids from clustering the PDB (assemblies <20k in length for feasible benchmark)
+perl -e 'open(F,"out_6ats_mmCIF_asm_inspectall/6ats-assembly1.cif__0.out") or die("ERR: Failed to open 6ats."); while(<F>){@{$P{$1}} = ($2,$3) if /^\s*\d+.+\/([^\s\/\-]+\-assembly\d+)\.cif\.gz\s+\(M:\d+\)\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+\d+\s+\d+\s+\d+%\s+\d+\s+(\d+)\s+(\d+)/;} close(F); open(F,"out_2gv4_mmCIF_asm_inspectall/2gv4-assembly1.cif__0.out") or die("ERR: Failed to open 2gv4."); while(<F>){@{$N{$1}} = ($2,$3) if /^\s*\d+.+\/([^\s\/\-]+)\-assembly\d+\.cif\.gz\s+\(M:\d+\)\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+\d+\s+\d+\s+\d+%\s+\d+\s+(\d+)\s+(\d+)/;} close(F); while(<>){chomp; @a=split(/\s+/); $k=$a[0]; next if exists $N{$k}; @ids=grep{/$k/}keys(%P); next if($#ids<0); foreach $l(@ids){do{printf("%-20s %7d %7d %s\n",$l,${$P{$l}}[0],${$P{$l}}[1],$_);last} if(${$P{$l}}[0]>1 && ${$P{$l}}[1]>=100  && ${$P{$l}}[1]<20000);} }' refn2100_protein.lst >refn2100_asm_protein.lst
+
+## get query and reference structures
+mkdir queries2100_asm_protein; awk '{xx=substr($1,2,2);print("ln -s /nfs/nas2hv/gtalign_structures/mmCIF_asm/" xx "/" $1 ".cif.gz queries2100_asm_protein/" $1 ".cif.gz")}' queries2100_asm_protein.lst |xargs -i -P 10 sh -c 'eval "{}"'
+mkdir refn2100_asm_protein; awk '{xx=substr($1,2,2);print("ln -s /nfs/nas2hv/gtalign_structures/mmCIF_asm/" xx "/" $1 ".cif.gz refn2100_asm_protein/" $1 ".cif.gz")}' refn2100_asm_protein.lst |xargs -i -P 10 sh -c 'eval "{}"'
+
+## make sure assemblies contain single models
+~/local/gtcomplex/bin/gtcomplex -v --qrs=/nfs/nas2hv/gtalign_structures/mmCIF_asm/at/6ats-assembly1.cif.gz --rfs=queries2100_asm_protein -o out_6ats_queries2100_asm_protein --pre-similarity=0 --speed=9 --pre-score=0 -s 0 --nhits=420000 --nalns=1 --ter=0 --dev-N=,2
+~/local/gtcomplex/bin/gtcomplex -v --qrs=/nfs/nas2hv/gtalign_structures/mmCIF_asm/at/6ats-assembly1.cif.gz --rfs=refn2100_asm_protein -o out_6ats_refn2100_asm_protein --pre-similarity=0 --speed=9 --pre-score=0 -s 0 --nhits=420000 --nalns=1 --ter=0 --dev-N=,2
+
+
+
+## run US-align
+export usalign=$HOME/software-packages/US-align/USalign/USalign
+[ ! -d usalign_refn2100_asm ] && mkdir usalign_refn2100_asm
+bash -c '(time (ls -1 queries2100_asm_protein | xargs -i -P 64 bash -c "echo {} \$(time for ff in \$(ls -1 refn2100_asm_protein); do \${usalign} queries2100_asm_protein/{} refn2100_asm_protein/\$ff  -mm 1 -ter 1; done  >>usalign_refn2100_asm/usalign_{}.out)" ) ) >usalign_refn2100_asm.log 2>&1 &'
+## evaluate results
+./format_results_usalign.pl -i usalign_refn2100_asm -o usalign_refn2100_asm.fmt -n 18000 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i usalign_refn2100_asm.fmt -from $((i*450)) -to $((i*450 + 450)) -fs -gdt &"; done ) >usalign_refn2100_asm.processed_gdt.out 2>usalign_refn2100_asm.processed_gdt.err
+
+##{{1.check reference-to-query alignment scores for US-align
+## run & evaluate US-align
+[ ! -d usalign_refn2100_asm_rev ] && mkdir usalign_refn2100_asm_rev
+(cat usalign_refn2100_asm.processed_gdt.out | xargs -i -P 32 perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif.gz";$rfn="$a[1].cif.gz"; system("$ENV{usalign} refn2100_asm_protein/$rfn queries2100_asm_protein/$qry  -mm 1 -ter 1 >>usalign_refn2100_asm_rev/usalign_${rfn}_${qry}.out")') >usalign_refn2100_asm_rev.log 2>&1 &
+./format_results_usalign.pl -i usalign_refn2100_asm_rev -o usalign_refn2100_asm_rev.fmt -n 18000 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i usalign_refn2100_asm_rev.fmt -from $((i*450)) -to $((i*450 + 450)) -fs -gdt &"; done ) >usalign_refn2100_asm_rev.processed_gdt.out 2>usalign_refn2100_asm_rev.processed_gdt.err
+perl -e 'open(F,"usalign_refn2100_asm_rev.processed_gdt.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[7];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[7]>0.001); print($l)}' usalign_refn2100_asm.processed_gdt.out >usalign_refn2100_asm_best.processed_gdt.out
+##}}
+
+## per-query sensitivity analysis
+./sens.pl -i usalign_refn2100_asm.processed_gdt.out -o plots_asm_sens/usalign_refn2100_asm.sens_tm.out -qf 1 -rf 2 -mf 8 -sf 8
+
+
+
+## run foldseek-multimer
+bash -c '(time foldseek easy-multimersearch queries2100_asm_protein/ refn2100_asm_protein/ foldseek_refn2100_asm_protein.res foldseek_tmp  --threads 64  --max-seqs 4000 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_refn2100_asm_protein.log 2>&1 &'
+## w/ TM-align-fastalignments
+bash -c '(time foldseek easy-multimersearch queries2100_asm_protein/ refn2100_asm_protein/ foldseek_refn2100_asm_protein_type1.res foldseek_tmp  --alignment-type 1 --threads 64  --max-seqs 4000 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln) >foldseek_refn2100_asm_protein_type1.log 2>&1 &'
+## evaluate results
+./format_results_foldseekmultimer.pl -i foldseek_refn2100_asm_protein.res -o foldseek_refn2100_asm_protein.fmt -qd queries2100_asm_protein -rd refn2100_asm_protein -n 18000 -qsfx .cif.gz -rsfx .cif.gz
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_asm_protein.fmt -from $((i*450)) -to $((i*450 + 450)) -het -fs &"; done ) >foldseek_refn2100_asm_protein.processed.out 2>foldseek_refn2100_asm_protein.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_asm_protein.fmt -from $((i*450)) -to $((i*450 + 450)) -het -fs -gdt &"; done ) >foldseek_refn2100_asm_protein.processed_gdt.out 2>foldseek_refn2100_asm_protein.processed_gdt.err
+#
+./format_results_foldseekmultimer.pl -i foldseek_refn2100_asm_protein_type1.res -o foldseek_refn2100_asm_protein_type1.fmt -qd queries2100_asm_protein -rd refn2100_asm_protein -n 18000 -qsfx .cif.gz -rsfx .cif.gz
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_asm_protein_type1.fmt -from $((i*450)) -to $((i*450 + 450)) -het -fs &"; done ) >foldseek_refn2100_asm_protein_type1.processed.out 2>foldseek_refn2100_asm_protein_type1.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_asm_protein_type1.fmt -from $((i*450)) -to $((i*450 + 450)) -het -fs -gdt &"; done ) >foldseek_refn2100_asm_protein_type1.processed_gdt.out 2>foldseek_refn2100_asm_protein_type1.processed_gdt.err
+
+##{{1.check reference-to-query alignment scores for foldseek-multimer
+[ ! -d fsmm_refn2100_asm_rev ] && mkdir fsmm_refn2100_asm_rev && mkdir fsmmt1_refn2100_asm_rev
+(cat foldseek_refn2100_asm_protein.processed.out | xargs -i -P 32 perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif.gz";$rfn="$a[1].cif.gz"; system("$ENV{foldseek} easy-multimersearch refn2100_asm_protein/$rfn queries2100_asm_protein/$qry  fsmm_refn2100_asm_rev/fsmm_${rfn}_${qry}.res foldseek_tmp --threads 1 -e 1e6 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln")') >fsmm_refn2100_asm_rev.log 2>&1 &
+cat fsmm_refn2100_asm_rev/*.res >foldseek_refn2100_asm_protein_rev.res
+cat fsmm_refn2100_asm_rev/*.res_report >foldseek_refn2100_asm_protein_rev.res_report
+./format_results_foldseekmultimer.pl -i foldseek_refn2100_asm_protein_rev.res -o foldseek_refn2100_asm_protein_rev.fmt -rd queries2100_asm_protein -qd refn2100_asm_protein -qsfx .cif.gz -rsfx .cif.gz
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_asm_protein_rev.fmt -from $((i*450)) -to $((i*450 + 450)) -het -fs &"; done ) >foldseek_refn2100_asm_protein_rev.processed.out 2>foldseek_refn2100_asm_protein_rev.processed.err
+perl -e 'open(F,"foldseek_refn2100_asm_protein_rev.processed.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[13];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[13]>0.001); print($l)}' foldseek_refn2100_asm_protein.processed.out >foldseek_refn2100_asm_protein_best.processed.out
+#--
+(cat foldseek_refn2100_asm_protein_type1.processed.out | xargs -i -P 32 perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif.gz";$rfn="$a[1].cif.gz"; system("$ENV{foldseek} easy-multimersearch refn2100_asm_protein/$rfn queries2100_asm_protein/$qry  fsmmt1_refn2100_asm_rev/fsmm_${rfn}_${qry}.res foldseek_tmp --alignment-type 1 --threads 1 -e 1e6 --format-output query,target,evalue,bits,qtmscore,ttmscore,alntmscore,rmsd,complexqtmscore,complexttmscore,complexu,complext,complexassignid,qstart,qend,qlen,tstart,tend,tlen,qaln,taln")') >fsmmt1_refn2100_asm_rev.log 2>&1 &
+cat fsmmt1_refn2100_asm_rev/*.res >foldseek_refn2100_asm_protein_type1_rev.res
+cat fsmmt1_refn2100_asm_rev/*.res_report >foldseek_refn2100_asm_protein_type1_rev.res_report
+./format_results_foldseekmultimer.pl -i foldseek_refn2100_asm_protein_type1_rev.res -o foldseek_refn2100_asm_protein_type1_rev.fmt -rd queries2100_asm_protein -qd refn2100_asm_protein -qsfx .cif.gz -rsfx .cif.gz
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i foldseek_refn2100_asm_protein_type1_rev.fmt -from $((i*450)) -to $((i*450 + 450)) -het -fs &"; done ) >foldseek_refn2100_asm_protein_type1_rev.processed.out 2>foldseek_refn2100_asm_protein_type1_rev.processed.err
+perl -e 'open(F,"foldseek_refn2100_asm_protein_type1_rev.processed.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[13];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[13]>0.001); print($l)}' foldseek_refn2100_asm_protein_type1.processed.out >foldseek_refn2100_asm_protein_type1_best.processed.out
+##}}
+
+## per-query sensitivity analysis
+./sens.pl -i foldseek_refn2100_asm_protein_type1.processed.out -o plots_asm_sens/foldseek_refn2100_asm_protein_type1.sens_tm.out -qf 1 -rf 2 -mf 14 -sf 8
+./sens.pl -i foldseek_refn2100_asm_protein.processed.out -o plots_asm_sens/foldseek_refn2100_asm_protein.sens_tm.out -qf 1 -rf 2 -mf 14 -sf 8
+
+
+
+## run GTcomplex
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_asm_protein --rfs=refn2100_asm_protein -o gtcomplex_pre04_speed16_asm.che -c cache.gtc --pre-score=0.38 --speed=16 --dev-N=2 -s 0.3 --nhits=4000 --nalns=4000) >gtcomplex_pre04_speed16_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_asm_protein --rfs=refn2100_asm_protein -o gtcomplex_pre04_speed12_asm.che -c cache.gtc --pre-score=0.38 --speed=12 --dev-N=2 -s 0.3 --nhits=4000 --nalns=4000) >gtcomplex_pre04_speed12_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_asm_protein --rfs=refn2100_asm_protein -o gtcomplex_pre04_speed10_asm.che -c cache.gtc --pre-score=0.38 --speed=10 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_pre04_speed10_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_asm_protein --rfs=refn2100_asm_protein -o gtcomplex_pre04_speed9_asm.che -c cache.gtc --pre-score=0.38 --speed=9 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_pre04_speed9_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_asm_protein --rfs=refn2100_asm_protein -o gtcomplex_pre04_speed4_asm.che -c cache.gtc --pre-score=0.38 --speed=4 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_pre04_speed4_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_asm_protein --rfs=refn2100_asm_protein -o gtcomplex_pre04_speed0_asm.che -c cache.gtc --pre-score=0.38 --speed=0 --dev-N=2 -s 0.4 --nhits=4000 --nalns=4000) >gtcomplex_pre04_speed0_asm.che.log 2>&1 &'
+## evaluate results
+export SPEED=0 # 16 12 10 9 4 0
+./format_results_gtcomplex.pl -i gtcomplex_pre04_speed${SPEED}_asm.che -o gtcomplex_pre04_speed${SPEED}_asm.fmt -n 18000 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed${SPEED}_asm.fmt -from $((i*450)) -to $((i*450 + 450)) &"; done ) >gtcomplex_pre04_speed${SPEED}_asm.processed.out 2>gtcomplex_pre04_speed${SPEED}_asm.processed.err
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed${SPEED}_asm.fmt -from $((i*450)) -to $((i*450 + 450)) -gdt &"; done ) >gtcomplex_pre04_speed${SPEED}_asm.processed_gdt.out 2>gtcomplex_pre04_speed${SPEED}_asm.processed_gdt.err
+#
+
+##{{1.check reference-to-query alignment scores for GTcomplex
+export SPEED=0
+[ ! -d gtc${SPEED}asmrev ] && mkdir gtc${SPEED}asmrev
+(cat gtcomplex_pre04_speed${SPEED}_asm.processed.out | xargs -i perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif.gz";$rfn="$a[1].cif.gz"; system("$ENV{gtcomplex} -v --qrs=refn2100_asm_protein/$rfn --rfs=queries2100_asm_protein/$qry -o gtc$ENV{SPEED}asmrev/gtc_${rfn}_${qry} --dev-queries-max-chains=240 --dev-queries-total-length-per-chunk=20000 --pre-score=0 --speed=$ENV{SPEED} -s 0")') >gtcomplex_pre04_speed${SPEED}_asm_rev.log 2>&1 &
+cat gtc${SPEED}asmrev/*/*.out >tmp_wrk_dir/gtc${SPEED}asmrev.out
+./format_results_gtcomplex.pl -i tmp_wrk_dir -o gtcomplex_pre04_speed${SPEED}_asm_rev.fmt -n 18000 -protein
+( for((i=0;i<40;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed${SPEED}_asm_rev.fmt -from $((i*450)) -to $((i*450 + 450)) &"; done ) >gtcomplex_pre04_speed${SPEED}_asm_rev.processed.out 2>gtcomplex_pre04_speed${SPEED}_asm_rev.processed.err
+perl -e 'open(F,"gtcomplex_pre04_speed$ENV{SPEED}_asm_rev.processed.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[14];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[14]>0.001); print($l)}' gtcomplex_pre04_speed${SPEED}_asm.processed.out >gtcomplex_pre04_speed${SPEED}_asm_best.processed.out
+##}}
+
+## per-query sensitivity analysis
+./sens.pl -i gtcomplex_pre04_speed0_asm.processed.out -o plots_asm_sens/gtcomplex_pre04_speed0_asm.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre04_speed4_asm.processed.out -o plots_asm_sens/gtcomplex_pre04_speed4_asm.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre04_speed9_asm.processed.out -o plots_asm_sens/gtcomplex_pre04_speed9_asm.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre04_speed10_asm.processed.out -o plots_asm_sens/gtcomplex_pre04_speed10_asm.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre04_speed12_asm.processed.out -o plots_asm_sens/gtcomplex_pre04_speed12_asm.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre04_speed16_asm.processed.out -o plots_asm_sens/gtcomplex_pre04_speed16_asm.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+

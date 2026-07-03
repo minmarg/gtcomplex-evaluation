@@ -1,0 +1,74 @@
+## make the list of protein-na complexes available as assemblies
+awk '{print $2}' out_2gv4_mmCIF_asm_inspectall/2gv4-assembly1.cif__0.out |grep -E assembly|cut -b14-17|sort|uniq|grep -vE '-'|xargs -i grep -E {} out_6ats_mmCIF_asm_inspectall/6ats-assembly1.cif__0.out|awk '{if($11>1 && $12>=100 && $12<10000)print}' >protein-na-complexes.lst
+
+## get protein-na complexes (<10k in length for feasible benchmark)
+mkdir protein-na-complexes; awk '{match($2,/\/([^\/\-]+\-assembly[0-9]+\.cif\.gz)$/,f); xx=substr(f[1],2,2); if($12<10000) print("ln -s /nfs/nas2hv/gtalign_structures/mmCIF_asm/" xx "/" f[1] " protein-na-complexes/" f[1])}' protein-na-complexes.lst |xargs -i -P 10 sh -c 'eval "{}"'
+
+## cluster all complexes using a TM-score threshold of 0.5 and coverage of 0.7
+~/local/gtcomplex/bin/gtcomplex -v --cls=protein-na-complexes -o cls_protnacpxs_alg0_cov07 --speed=12 --pre-score=0.4 --cpu-threads-reading=10 --cls-algorithm=0 --cls-coverage=0.7 --cls-threshold=0.5 -c cls_protnacpxs_alg0_cov07_cache 
+
+## make a list of the representatives of clustered complexes
+perl -e 'while(<>){do{$f=1;next} if /^==/;next unless $f;chomp;next if /^$/;@a=split(/\s+/);$a[0]=~s/___\d+$//;push(@C,$a[0]); $S{$a[0]}=$#a+1}  open(F,"protein-na-complexes.lst") or die("ERR: Failed to open file."); while(<F>){$P{$1} = sprintf(" %6s %6s",$2,$3) if /^\s*\d+.+(.{4}\-assembly\d+)\.cif\.gz\s+\(M:\d+\)\s+[\d\.]+\s+[\d\.]+\s+[\d\.]+\s+\d+\s+\d+\s+\d+%\s+\d+\s+(\d+)\s+(\d+)/;} close(F);  foreach $c(@C){next unless(exists $P{$c}); printf("%-30s %8s %s\n",$c,"($S{$c})",$P{$c})}' cls_protnacpxs_alg0_cov07/gtcomplexclusters.lst  >cls_protnacpxs_alg0_cov07/gtcomplexclusters_rep_info_pnc.lst
+
+## randomly select two or more queries per group with the same #chains
+sort -rnk3 -k 4 cls_protnacpxs_alg0_cov07/gtcomplexclusters_rep_info_pnc.lst |perl -e 'while(<>){chomp;@a=split(/\s+/);push(@{$H{$a[2]}},[$a[3],$_])} foreach $c(sort{$b<=>$a}keys(%H)){$cnt=$#{$H{$c}}+1; $n=2; $n=5 if $c<3; $s=int(rand($cnt)); print($H{$c}[$s]->[1],"\n"); for($n--;0<$n && 1<$cnt;$n--){ splice(@{$H{$c}},$s,1); $cnt=$#{$H{$c}}+1; $s=int(rand($cnt)); print($H{$c}[$s]->[1],"\n"); } }'  >query-protein-na-complexes.lst
+
+## get query protein-na complexes
+mkdir query-protein-na-complexes; awk '{xx=substr($1,2,2);print("ln -s /nfs/nas2hv/gtalign_structures/mmCIF_asm/" xx "/" $1 ".cif.gz query-protein-na-complexes/" $1 ".cif.gz")}' query-protein-na-complexes.lst |xargs -i -P 10 sh -c 'eval "{}"'
+
+
+
+## run US-align
+export usalign=$HOME/software-packages/US-align/USalign/USalign
+[ ! -d usalign_protna_asm ] && mkdir usalign_protna_asm
+bash -c '(time (ls -1 query-protein-na-complexes | xargs -i -P 64 bash -c "echo {} \$(time for ff in \$(ls -1 protein-na-complexes); do \${usalign} query-protein-na-complexes/{} protein-na-complexes/\$ff  -mm 1 -ter 1; done  >>usalign_protna_asm/usalign_{}.out)" ) ) >usalign_protna_asm.log 2>&1 &'
+## evaluate results
+./format_results_usalign_na.pl -i usalign_protna_asm -o usalign_protna_asm.processed.out -n 25000
+
+##{{1.check reference-to-query alignment scores for US-align
+## run & evaluate US-align
+[ ! -d usalign_protna_asm_rev ] && mkdir usalign_protna_asm_rev
+(cat usalign_protna_asm.processed.out | xargs -i -P 32 perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif.gz";$rfn="$a[1].cif.gz"; system("$ENV{usalign} protein-na-complexes/$rfn query-protein-na-complexes/$qry  -mm 1 -ter 1 >>usalign_protna_asm_rev/usalign_${rfn}_${qry}.out")') >usalign_protna_asm_rev.log 2>&1 &
+./format_results_usalign_na.pl -i usalign_protna_asm_rev -o usalign_protna_asm_rev.processed.out -n 25000
+perl -e 'open(F,"usalign_protna_asm_rev.processed.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[7];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[7]>0.001); print($l)}' usalign_protna_asm.processed.out >usalign_protna_asm_best.processed.out
+##}}
+
+## per-query sensitivity analysis
+./sens.pl -i usalign_protna_asm.processed.out -o plots_protna_asm_sens/usalign_protna_asm.sens_tm.out -qf 1 -rf 2 -mf 8 -sf 8
+
+
+
+## run GTcomplex
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=query-protein-na-complexes --rfs=protein-na-complexes -o gtcomplex_pre04_speed16_protna_asm.che -c cache.gtc --pre-score=0.38 --speed=16 --dev-N=2 -s 0.3 --nhits=8000 --nalns=8000) >gtcomplex_pre04_speed16_protna_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=query-protein-na-complexes --rfs=protein-na-complexes -o gtcomplex_pre04_speed12_protna_asm.che -c cache.gtc --pre-score=0.38 --speed=12 --dev-N=2 -s 0.3 --nhits=8000 --nalns=8000) >gtcomplex_pre04_speed12_protna_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=query-protein-na-complexes --rfs=protein-na-complexes -o gtcomplex_pre04_speed10_protna_asm.che -c cache.gtc --pre-score=0.38 --speed=10 --dev-N=2 -s 0.4 --nhits=8000 --nalns=8000) >gtcomplex_pre04_speed10_protna_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=query-protein-na-complexes --rfs=protein-na-complexes -o gtcomplex_pre04_speed9_protna_asm.che -c cache.gtc --pre-score=0.38 --speed=9 --dev-N=2 -s 0.4 --nhits=8000 --nalns=8000) >gtcomplex_pre04_speed9_protna_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=query-protein-na-complexes --rfs=protein-na-complexes -o gtcomplex_pre04_speed4_protna_asm.che -c cache.gtc --pre-score=0.38 --speed=4 --dev-N=2 -s 0.4 --nhits=8000 --nalns=8000) >gtcomplex_pre04_speed4_protna_asm.che.log 2>&1 &'
+rm cache.gtc/*
+bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=query-protein-na-complexes --rfs=protein-na-complexes -o gtcomplex_pre04_speed0_protna_asm.che -c cache.gtc --pre-score=0.38 --speed=0 --dev-N=2 -s 0.4 --nhits=8000 --nalns=8000) >gtcomplex_pre04_speed0_protna_asm.che.log 2>&1 &'
+## evaluate results
+export SPEED=0 # 16 12 10 9 4 0
+./format_results_gtcomplex_direct.pl -i gtcomplex_pre04_speed${SPEED}_protna_asm.che -o gtcomplex_pre04_speed${SPEED}_protna_asm.processed.out -n 25000
+#
+
+##{{1.check reference-to-query alignment scores for GTcomplex
+export SPEED=0
+[ ! -d gtc${SPEED}pnasmrev ] && mkdir gtc${SPEED}pnasmrev
+(cat gtcomplex_pre04_speed${SPEED}_protna_asm.processed.out | xargs -i perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif.gz";$rfn="$a[1].cif.gz"; system("$ENV{gtcomplex} -v --qrs=protein-na-complexes/$rfn --rfs=query-protein-na-complexes/$qry -o gtc$ENV{SPEED}pnasmrev/gtc_${rfn}_${qry} --dev-queries-max-chains=180 --dev-queries-total-length-per-chunk=10000 --pre-score=0 --speed=$ENV{SPEED} -s 0")') >gtcomplex_pre04_speed${SPEED}_protna_asm_rev.log 2>&1 &
+find gtc${SPEED}pnasmrev -type f -name '*.out'|xargs -i cat {} >>tmp_wrk_dir/gtc${SPEED}pnasmrev.out
+./format_results_gtcomplex_direct.pl -i tmp_wrk_dir -o gtcomplex_pre04_speed${SPEED}_protna_asm_rev.processed.out -n 25000
+perl -e 'open(F,"gtcomplex_pre04_speed$ENV{SPEED}_protna_asm_rev.processed.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[8];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[8]>0.001); print($l)}' gtcomplex_pre04_speed${SPEED}_protna_asm.processed.out >gtcomplex_pre04_speed${SPEED}_protna_asm_best.processed.out
+##}}
+
+## per-query sensitivity analysis
+./sens.pl -i gtcomplex_pre04_speed0_protna_asm.processed.out -o plots_protna_asm_sens/gtcomplex_pre04_speed0_protna_asm.sens_tm.out -qf 1 -rf 2 -mf 9 -sf 9
+./sens.pl -i gtcomplex_pre04_speed4_protna_asm.processed.out -o plots_protna_asm_sens/gtcomplex_pre04_speed4_protna_asm.sens_tm.out -qf 1 -rf 2 -mf 9 -sf 9
+./sens.pl -i gtcomplex_pre04_speed9_protna_asm.processed.out -o plots_protna_asm_sens/gtcomplex_pre04_speed9_protna_asm.sens_tm.out -qf 1 -rf 2 -mf 9 -sf 9
+./sens.pl -i gtcomplex_pre04_speed10_protna_asm.processed.out -o plots_protna_asm_sens/gtcomplex_pre04_speed10_protna_asm.sens_tm.out -qf 1 -rf 2 -mf 9 -sf 9
+./sens.pl -i gtcomplex_pre04_speed12_protna_asm.processed.out -o plots_protna_asm_sens/gtcomplex_pre04_speed12_protna_asm.sens_tm.out -qf 1 -rf 2 -mf 9 -sf 9
+./sens.pl -i gtcomplex_pre04_speed16_protna_asm.processed.out -o plots_protna_asm_sens/gtcomplex_pre04_speed16_protna_asm.sens_tm.out -qf 1 -rf 2 -mf 9 -sf 9
+

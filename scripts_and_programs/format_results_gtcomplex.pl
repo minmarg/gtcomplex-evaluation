@@ -70,8 +70,7 @@ foreach my $input(@files)
         last if $fail;
         chomp;
         do {$qf = 1; next} if(/^\s+Query\s+\(/);
-        do {$qpname = (split(/\s+/))[0]; undef $qf; next} if($qf);
-        if(/^(\d+)\.\s*$/ || eof(IF)) {
+        if(/^(\d+)\.\s*$/ || eof(IF) || $qf) {
             if($qaln && $raln && $qst && $rst && $qlen && $rlen) {
                 $qnnb = $qst - 1; $qnne = $qlen - $qen;
                 $rnnb = $rst - 1; $rnne = $rlen - $ren;
@@ -97,6 +96,7 @@ foreach my $input(@files)
             $qaln = $raln = $qc = $rc = $rpname = $qrec = $rrec = '';
             $qlen = $rlen = $qen = $ren = $nrc = -1; undef($qst); undef($rst);
         }
+        do {$qpname = (split(/\s+/))[0]; undef $qf; next} if($qf);
         do {$nr = $1; next} if(/^(\d+)\.\s*$/);
         do {$rpname = $1; next} if(/^>(\S+)/);
         do {$nrc = $1; next} if(/^\s+Length\s+\(#chains\):\s+Refn\.\s+=\s+\d+\s+\((\d+)\),/);

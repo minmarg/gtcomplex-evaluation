@@ -162,7 +162,7 @@ foreach my $k(sort {$H{$b}{TM} <=> $H{$a}{TM}} keys(%H)) {
     next if $#qcs < 0;
     printf(OF ">>%s \"ftm1= %8s ftm2= %8s fbest= %8.6f\"\n","$QDIR/" . $qname . $QSFX,$ftm1,$ftm2,($ftm1<$ftm2)?$ftm2:$ftm1);
     printf(OF $H{$k}{QR}{$_}) foreach(@qcs);
-    $rname = substr($rname,0,4);
+    $rname = substr($rname,0,4) if $RDIR =~ /mmCIF\/*$/; ##
     $rname = substr($rname,1,2) . '/' . $rname if $RDIR =~ /mmCIF\/*$/;
     printf(OF ">>%s REFN\n","$RDIR/" . $rname . $RSFX);
     printf(OF $H{$k}{RF}{$_}) foreach(@qcs);

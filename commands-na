@@ -26,6 +26,17 @@ bash -c '(time (ls -1 queries2100_na_mod1 | xargs -i -P 64 bash -c "echo {} \$(t
 ./format_results_usalign.pl -i usalign-fast-refn2100-na -o usalign-fast-refn2100-na.fmt -n 2400
 ./format_results_usalign_na.pl -i usalign-fast-refn2100-na -o usalign-fast-refn2100-na.processed.out -n 2400
 
+##{{1.check reference-to-query alignment scores for US-align
+[ ! -d usalign-refn2100-na-rev ] && mkdir usalign-refn2100-na-rev && mkdir usalign-fast-refn2100-na-rev
+(cat usalign-refn2100-na48.processed.out | xargs -i -P 32 perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif";$rfn="$a[1].cif"; system("$ENV{usalign} refn2100_na_mod1/$rfn queries2100_na_mod1/$qry  -mm 1 -ter 1 >>usalign-refn2100-na-rev/usalign_${rfn}_${qry}.out")') >usalign_refn2100_na48_rev.log 2>&1 &
+./format_results_usalign_na.pl -i usalign-refn2100-na-rev -o usalign-refn2100-na48-rev.processed.out -n 4800
+perl -e 'open(F,"usalign-refn2100-na48-rev.processed.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[7];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[7]>0.001); print($l)}' usalign-refn2100-na48.processed.out >usalign-refn2100-na48-best.processed.out
+##}}
+
+## per-query sensitivity analysis
+./sens.pl -i usalign-refn2100-na.processed.out -o plots_na_sens/usalign-refn2100-na.sens_tm.out -qf 1 -rf 2 -mf 8 -sf 8
+./sens.pl -i usalign-fast-refn2100-na.processed.out -o plots_na_sens/usalign-fast-refn2100-na.sens_tm.out -qf 1 -rf 2 -mf 8 -sf 8
+
 
 
 ## run GTcomplex (evaluated across --pre-score={0.2,0.3,0.38}; --pre-score=0.38 specification here)
@@ -58,4 +69,22 @@ bash -c '(time ~/local/gtcomplex/bin/gtcomplex -v --qrs=queries2100_na_mod1 --rf
 #
 ./format_results_gtcomplex.pl -i gtcomplex_pre04_speed0_na.che -o gtcomplex_pre04_speed0_na.fmt -n 2400
 ( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre04_speed0_na.fmt -from $((i*75)) -to $((i*75 + 75)) -na &"; done ) >gtcomplex_pre04_speed0_na.processed.out 2>gtcomplex_pre04_speed0_na.processed.err
+
+##{{1.check reference-to-query alignment scores for GTcomplex
+export SPEED=0
+[ ! -d gtc${SPEED}rev_na ] && mkdir gtc${SPEED}rev_na
+(cat gtcomplex_pre02_speed${SPEED}_na48.processed.out | xargs -i perl -e '@a=split(/\s+/,"{}");$qry="$a[0].cif";$rfn="$a[1].cif"; system("$ENV{gtcomplex} -v --qrs=refn2100_na_mod1/$rfn --rfs=queries2100_na_mod1/$qry -o gtc$ENV{SPEED}rev_na/gtc_${rfn}_${qry} --dev-queries-max-chains=460 --dev-queries-total-length-per-chunk=26000 --pre-score=0.2 --speed=$ENV{SPEED} -s 0")') >gtcomplex_pre02_speed${SPEED}_na48_rev.log 2>&1 &
+cat gtc${SPEED}rev_na/*/*.out >tmp_wrk_dir/gtc${SPEED}rev_na.out
+./format_results_gtcomplex.pl -i tmp_wrk_dir -o gtcomplex_pre02_speed${SPEED}_na48_rev.fmt -n 4800
+( for((i=0;i<32;i++)); do bash -c "./get_complex_tmscores_gdtts.pl -i gtcomplex_pre02_speed${SPEED}_na48_rev.fmt -from $((i*150)) -to $((i*150 + 150)) -na &"; done ) >gtcomplex_pre02_speed${SPEED}_na48_rev.processed.out 2>gtcomplex_pre02_speed${SPEED}_na48_rev.processed.err
+perl -e 'open(F,"gtcomplex_pre02_speed$ENV{SPEED}_na48_rev.processed.out")||die"ERR: Open"; while(<F>){chomp;@a=split(/\s+/);$k=$a[0].$a[1];$S{$k}=$a[14];$R{$k}=$_} close(F); while(<>){@a=split(/\s+/);$k=$a[1].$a[0];$l=$_; $l="$R{$k} +\n" if($S{$k}-$a[14]>0.001); print($l)}' gtcomplex_pre02_speed${SPEED}_na48.processed.out >gtcomplex_pre02_speed${SPEED}_na48-best.processed.out
+##}}
+
+## per-query sensitivity analysis
+./sens.pl -i gtcomplex_pre02_speed0_na.processed.out -o plots_na_sens/gtcomplex_pre02_speed0_na.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre02_speed4_na.processed.out -o plots_na_sens/gtcomplex_pre02_speed4_na.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre02_speed9_na.processed.out -o plots_na_sens/gtcomplex_pre02_speed9_na.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre02_speed10_na.processed.out -o plots_na_sens/gtcomplex_pre02_speed10_na.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre02_speed12_na.processed.out -o plots_na_sens/gtcomplex_pre02_speed12_na.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
+./sens.pl -i gtcomplex_pre02_speed16_na.processed.out -o plots_na_sens/gtcomplex_pre02_speed16_na.sens_tm.out -qf 1 -rf 2 -mf 15 -sf 9
 

@@ -1,0 +1,113 @@
+#!/bin/bash
+name=$(basename $0 .sh)
+## PARAMS
+NQRS=64
+DNAME="ProtNA-BA-100"
+WIDTH=2.36; HEIGHT=1.8
+## FILES
+GTC0="gtcomplex_pre04_speed0_protna_asm.sens_tm.out"
+GTC4="gtcomplex_pre04_speed4_protna_asm.sens_tm.out"
+GTC9="gtcomplex_pre04_speed9_protna_asm.sens_tm.out"
+GTC10="gtcomplex_pre04_speed10_protna_asm.sens_tm.out"
+GTC12="gtcomplex_pre04_speed12_protna_asm.sens_tm.out"
+GTC16="gtcomplex_pre04_speed16_protna_asm.sens_tm.out"
+USalign="usalign_protna_asm.sens_tm.out"
+## FUNCTIONS
+function GetXYRec() {
+  local file=$1
+  NQRS=$NQRS perl -e '
+    while(<>){ @a=split(/\s+/); push @sv, $a[1]; } 
+    @sndx=sort{$sv[$b]<=>$sv[$a]} 0..$#sv; 
+    $y=$x="c("; $A=0; $N=$ENV{NQRS};
+    for($i=$c=0;$i<=$#sndx;$i++){
+      do{$y.=",";$x.=","} if $c;
+      $A+=$sv[$sndx[$i]];
+      $y.=sprintf("%.4f",$sv[$sndx[$i]]); 
+      $x.=sprintf("%.4f",(++$c)/$N);
+    } 
+    for(;$i<$N;$i++){
+      do{$y.=",";$x.=","} if $c;
+      $y.=sprintf("%.4f",0); 
+      $x.=sprintf("%.4f",(++$c)/$N);
+    } 
+    $y.=")"; $x.=")"; $At=sprintf("%.3f",$A/$N); 
+    print $x, " ", $y, " ", $At' $file
+}
+## OUTPUT
+output="${name}"
+
+GTC0_dat=("GTcomplex --speed=0" $(GetXYRec "$GTC0"))
+GTC4_dat=("GTcomplex --speed=4" $(GetXYRec "$GTC4"))
+GTC9_dat=("GTcomplex --speed=9" $(GetXYRec "$GTC9"))
+GTC10_dat=("GTcomplex --speed=10" $(GetXYRec "$GTC10"))
+GTC12_dat=("GTcomplex --speed=12" $(GetXYRec "$GTC12"))
+GTC16_dat=("GTcomplex --speed=16" $(GetXYRec "$GTC16"))
+
+USalign_dat=("US-align" $(GetXYRec "$USalign"))
+
+
+
+Rtext="
+library(ggplot2);
+library(scales);
+library(gridExtra);
+
+dat <- list(
+  '${GTC0_dat[0]}'=cbind(x=${GTC0_dat[1]},y=${GTC0_dat[2]}), 
+  '${GTC4_dat[0]}'=cbind(x=${GTC4_dat[1]},y=${GTC4_dat[2]}), 
+  '${GTC9_dat[0]}'=cbind(x=${GTC9_dat[1]},y=${GTC9_dat[2]}), 
+  '${GTC10_dat[0]}'=cbind(x=${GTC10_dat[1]},y=${GTC10_dat[2]}), 
+  '${GTC12_dat[0]}'=cbind(x=${GTC12_dat[1]},y=${GTC12_dat[2]}), 
+  '${GTC16_dat[0]}'=cbind(x=${GTC16_dat[1]},y=${GTC16_dat[2]}), 
+  '${USalign_dat[0]}'=cbind(x=${USalign_dat[1]},y=${USalign_dat[2]}));
+
+list.names <- names(dat)
+lns <- sapply(dat, nrow)
+dat <- as.data.frame(do.call('rbind', dat))
+dat\$group <- rep(list.names, lns)
+dat\$group <- factor(dat\$group, levels = rev(unique(dat\$group)))
+
+mypalette <- c(
+  '#191A19', '#0f3113', '#006000', '#008800', '#466f46', '#639763', ##'#56b160', 
+  '#a43131')##, '#ff3535')
+
+myltypes <- c(
+  'solid', 'F1', '224282F2', 'F4448444', 'F282', '2262', ##'73',
+  'solid')##, 'F1')
+
+auc <- list(
+  '${GTC0_dat[0]}'=cbind(x=0.02,y=0.75-0.08*0,a=${GTC0_dat[3]}), 
+  '${GTC4_dat[0]}'=cbind(x=0.02,y=0.75-0.08*1,a=${GTC4_dat[3]}), 
+  '${GTC9_dat[0]}'=cbind(x=0.02,y=0.75-0.08*2,a=${GTC9_dat[3]}), 
+  '${GTC10_dat[0]}'=cbind(x=0.02,y=0.75-0.08*3,a=${GTC10_dat[3]}), 
+  '${GTC12_dat[0]}'=cbind(x=0.02,y=0.75-0.08*4,a=${GTC12_dat[3]}), 
+  '${GTC16_dat[0]}'=cbind(x=0.02,y=0.75-0.08*5,a=${GTC16_dat[3]}), 
+  '${USalign_dat[0]}'=cbind(x=0.02,y=0.75-0.08*6,a=${USalign_dat[3]}));
+
+list.names <- names(auc)
+auc <- as.data.frame(do.call('rbind', auc))
+auc\$group <- rep(list.names, 1)
+auc\$group <- factor(auc\$group, levels = rev(unique(auc\$group)))
+
+PP <- ggplot(dat, aes(x = x, y = y, colour = group, linetype = group)) +
+  theme_bw() +
+  theme(legend.position = 'none', plot.title = element_text(size = 7), axis.title = element_text(size = 7), axis.text = element_text(size = 7)) +
+#  labs(x='Fraction of queries', y='Top-5 sensitivity') +
+  labs(x='Fraction of queries', y='') +
+  annotate('text', x=1, y=Inf, hjust=1, vjust=1.8, label='$DNAME', size=2.7) +
+  annotate('text', x=0.02, y=0.8, hjust=0.1, vjust=-0.2, label='AUC:', size=2.4) +
+  geom_line(linewidth = 0.3) +
+  scale_linetype_manual(breaks = list.names, values = myltypes) +
+  scale_colour_manual(breaks = list.names, values = mypalette) + 
+#  scale_shape_manual(breaks = list.names, values = c(seq(0,length(list.names)-4),seq(length(list.names),length(list.names)+3))) +
+  scale_shape_manual(breaks = list.names, values = c(seq(0,length(list.names)-1),seq(length(list.names)+3,length(list.names)+4))) +
+  geom_point(data = auc, aes(x = x, y = y, shape = group), size = 1.3, stroke = 0.2) +
+  geom_text(data = auc, aes(x = x, y = y, label = format(signif(as.numeric(a), 3), trim=TRUE)), hjust=-0.4, size=2.4)
+
+plot <- PP;
+
+ggsave(filename='${output}.pdf',plot,width=${WIDTH},height=${HEIGHT})
+#dev.off();
+"
+echo "$Rtext" | R --vanilla
+
