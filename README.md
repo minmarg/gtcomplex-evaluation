@@ -1,3 +1,5 @@
+[![DOI](https://zenodo.org/badge/1116378984.svg)](https://doi.org/10.5281/zenodo.23124182)
+
 # GTcomplex evaluation scripts and benchmark data
 
 This repository provides evaluation scripts and benchmark datasets for assessing the performance of [GTcomplex](https://github.com/minmarg/gtcomplex) against other complex alignment tools across seven distinct datasets.
